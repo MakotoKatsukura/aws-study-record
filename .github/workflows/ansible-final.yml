@@ -93,7 +93,11 @@ jobs:
           terraform init -input=false
           managed_resources=$(terraform state list)
           printf "Managed addresses in state:\n%s\n" "$managed_resources"
-          test -z "$managed_resources"
+          if [ -n "$managed_resources" ]; then
+            terraform plan -refresh-only -input=false -out="$RUNNER_TEMP/refresh.tfplan" -no-color > /dev/null
+            terraform show -json "$RUNNER_TEMP/refresh.tfplan" | jq -r '.resource_drift[]? | [.address, (.change.actions | join(","))] | @tsv'
+            exit 1
+          fi
 
       - name: Apply Terraform
         working-directory: 04_ansible_final/terraform
