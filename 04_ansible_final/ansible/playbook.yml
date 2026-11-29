@@ -18,7 +18,7 @@
 
     - name: Copy Spring Boot application
       ansible.builtin.copy:
-        src: "{{ playbook_dir }}/../build/libs/hello-aws-0.0.1-SNAPSHOT.jar"
+        src: "{{ playbook_dir }}/../application/build/libs/hello-aws-0.0.1-SNAPSHOT.jar"
         dest: /opt/hello-aws/hello-aws.jar
         owner: ec2-user
         group: ec2-user

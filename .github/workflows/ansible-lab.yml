@@ -17,7 +17,7 @@ jobs:
       - name: Install Ansible
         run: python -m pip install ansible-core
       - name: Check Playbook syntax
-        run: ansible-playbook -i ansible/inventory.ini ansible/playbook.yml --syntax-check
+        run: ansible-playbook -i 04_ansible_final/ansible/inventory.ini 04_ansible_final/ansible/playbook.yml --syntax-check
       # 既存のActionsワークフローにAWS認証の確認を追加
       - name: Configure AWS credentials
         uses: aws-actions/configure-aws-credentials@v6.3.0
@@ -83,23 +83,23 @@ jobs:
       - name: Check Ansible connection
         env:
           KEY_FILE: ${{ steps.ssh-key.outputs.key_file }}
-        run: ansible ansible_lab -i ansible/inventory.ini -m ansible.builtin.ping --private-key "$KEY_FILE"
+        run: ansible ansible_lab -i 04_ansible_final/ansible/inventory.ini -m ansible.builtin.ping --private-key "$KEY_FILE"
 
       # 実際に変更する前に、変更内容を確認する
       - name: Run Ansible dry run
         env:
           KEY_FILE: ${{ steps.ssh-key.outputs.key_file }}
-        run: ansible-playbook -i ansible/inventory.ini ansible/playbook.yml --private-key "$KEY_FILE" --check
+        run: ansible-playbook -i 04_ansible_final/ansible/inventory.ini 04_ansible_final/ansible/playbook.yml --private-key "$KEY_FILE" --check
 
       - name: Apply Ansible playbook
         env:
           KEY_FILE: ${{ steps.ssh-key.outputs.key_file }}
-        run: ansible-playbook -i ansible/inventory.ini ansible/playbook.yml --private-key "$KEY_FILE"
+        run: ansible-playbook -i 04_ansible_final/ansible/inventory.ini 04_ansible_final/ansible/playbook.yml --private-key "$KEY_FILE"
 
       - name: Verify Java version
         env:
           KEY_FILE: ${{ steps.ssh-key.outputs.key_file }}
-        run: ansible ansible_lab -i ansible/inventory.ini -m ansible.builtin.command -a "java -version" --private-key "$KEY_FILE"
+        run: ansible ansible_lab -i 04_ansible_final/ansible/inventory.ini -m ansible.builtin.command -a "java -version" --private-key "$KEY_FILE"
 
       # 2回目の実行でchanged=0となり、冪等であることを確認する
       - name: Verify Ansible idempotence
@@ -107,7 +107,7 @@ jobs:
           KEY_FILE: ${{ steps.ssh-key.outputs.key_file }}
         run: |
           set -o pipefail
-          ansible-playbook -i ansible/inventory.ini ansible/playbook.yml --private-key "$KEY_FILE" | tee "$RUNNER_TEMP/ansible-idempotence.log"
+          ansible-playbook -i 04_ansible_final/ansible/inventory.ini 04_ansible_final/ansible/playbook.yml --private-key "$KEY_FILE" | tee "$RUNNER_TEMP/ansible-idempotence.log"
           grep -Eq 'changed=0([[:space:]]|$)' "$RUNNER_TEMP/ansible-idempotence.log"
 
       # 成功・失敗どちらでも一時ルールを削除する

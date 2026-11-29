@@ -6,13 +6,7 @@ on:
       - feature/43-ansible-final-project
     paths:
       - .github/workflows/ansible-final.yml
-      - 05_ansible_final/**
-      - ansible/playbook.yml
-      - build.gradle
-      - settings.gradle
-      - gradle/**
-      - gradlew
-      - src/**
+      - 04_ansible_final/**
 
 permissions:
   contents: read
@@ -39,13 +33,14 @@ jobs:
           java-version: "21"
 
       - name: Build Spring Boot application
+        working-directory: 04_ansible_final/application
         run: ./gradlew build --no-daemon
 
       - name: Install Ansible
         run: python -m pip install ansible-core
 
       - name: Check Playbook syntax
-        run: ansible-playbook -i ansible/inventory.ini ansible/playbook.yml --syntax-check
+        run: ansible-playbook -i 04_ansible_final/ansible/inventory.ini 04_ansible_final/ansible/playbook.yml --syntax-check
 
       - name: Configure AWS credentials
         uses: aws-actions/configure-aws-credentials@v6.3.0
@@ -60,7 +55,7 @@ jobs:
           terraform_version: 1.17.2
 
       - name: Apply Terraform
-        working-directory: 05_ansible_final/terraform
+        working-directory: 04_ansible_final/terraform
         run: |
           terraform init -input=false
           terraform apply -input=false -auto-approve
@@ -136,7 +131,7 @@ jobs:
         env:
           KEY_FILE: ${{ steps.ansible-files.outputs.key_file }}
           INVENTORY_FILE: ${{ steps.ansible-files.outputs.inventory_file }}
-        run: ansible-playbook -i "$INVENTORY_FILE" ansible/playbook.yml --private-key "$KEY_FILE"
+        run: ansible-playbook -i "$INVENTORY_FILE" 04_ansible_final/ansible/playbook.yml --private-key "$KEY_FILE"
 
       - name: Remove temporary SSH access
         if: always() && steps.ssh-rule.outputs.rule_id != ''
