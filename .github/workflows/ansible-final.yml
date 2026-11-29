@@ -85,19 +85,26 @@ jobs:
         with:
           terraform_version: 1.17.2
 
-      - name: Check validation state is empty
+      - name: Reconcile previously deleted validation resources
         if: github.ref_name == 'codex/reorganize-ansible-final'
         id: preflight
         working-directory: 04_ansible_final/terraform
         run: |
           terraform init -input=false
-          managed_resources=$(terraform state list)
-          printf "Managed addresses in state:\n%s\n" "$managed_resources"
-          if [ -n "$managed_resources" ]; then
+          expected=$(printf '%s\n' \
+            aws_instance.app aws_key_pair.ansible aws_lb.app \
+            aws_lb_listener.http aws_lb_target_group.app \
+            aws_lb_target_group_attachment.app \
+            aws_security_group.alb aws_security_group.app | sort)
+          managed=$(terraform state list | grep -v '^data\.' | sort || true)
+          if [ -n "$managed" ]; then
+            test "$managed" = "$expected"
             terraform plan -refresh-only -input=false -out="$RUNNER_TEMP/refresh.tfplan" -no-color > /dev/null
-            terraform show -json "$RUNNER_TEMP/refresh.tfplan" | jq -r '.resource_drift[]? | [.address, (.change.actions | join(","))] | @tsv'
-            exit 1
+            missing=$(terraform show -json "$RUNNER_TEMP/refresh.tfplan" | jq -r '.resource_drift[]? | select(.change.actions == ["delete"]) | .address' | sort)
+            test "$missing" = "$expected"
+            terraform apply -input=false -auto-approve "$RUNNER_TEMP/refresh.tfplan"
           fi
+          test -z "$(terraform state list | grep -v '^data\.' || true)"
 
       - name: Apply Terraform
         working-directory: 04_ansible_final/terraform
@@ -229,4 +236,4 @@ jobs:
       - name: Verify validation state is empty
         if: always() && github.ref_name == 'codex/reorganize-ansible-final' && steps.cleanup.outcome == 'success'
         working-directory: 04_ansible_final/terraform
-        run: test -z "$(terraform state list)"
+        run: test -z "$(terraform state list | grep -v '^data\.' || true)"
