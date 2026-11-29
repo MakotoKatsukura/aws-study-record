@@ -91,7 +91,9 @@ jobs:
         working-directory: 04_ansible_final/terraform
         run: |
           terraform init -input=false
-          test -z "$(terraform state list)"
+          managed_resources=$(terraform state list)
+          printf "Managed addresses in state:\n%s\n" "$managed_resources"
+          test -z "$managed_resources"
 
       - name: Apply Terraform
         working-directory: 04_ansible_final/terraform
