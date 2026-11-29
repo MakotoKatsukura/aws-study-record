@@ -1,24 +1,49 @@
 name: Ansible final assignment
 
 on:
+  workflow_dispatch:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - .github/workflows/ansible-final.yml
+      - 05_ansible_final/**
   push:
     branches:
       - feature/43-ansible-final-project
     paths:
       - .github/workflows/ansible-final.yml
       - 05_ansible_final/**
-      - ansible/playbook.yml
-      - build.gradle
-      - settings.gradle
-      - gradle/**
-      - gradlew
-      - src/**
 
 permissions:
   contents: read
 
 jobs:
+  verify:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up Java 21
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Build Spring Boot application
+        working-directory: 05_ansible_final/application
+        run: ./gradlew build --no-daemon
+
+      - name: Install Ansible
+        run: python -m pip install ansible-core
+
+      - name: Check Playbook syntax
+        run: ansible-playbook -i 05_ansible_final/ansible/inventory.ini 05_ansible_final/ansible/playbook.yml --syntax-check
+
   deploy:
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -39,13 +64,14 @@ jobs:
           java-version: "21"
 
       - name: Build Spring Boot application
+        working-directory: 05_ansible_final/application
         run: ./gradlew build --no-daemon
 
       - name: Install Ansible
         run: python -m pip install ansible-core
 
       - name: Check Playbook syntax
-        run: ansible-playbook -i ansible/inventory.ini ansible/playbook.yml --syntax-check
+        run: ansible-playbook -i 05_ansible_final/ansible/inventory.ini 05_ansible_final/ansible/playbook.yml --syntax-check
 
       - name: Configure AWS credentials
         uses: aws-actions/configure-aws-credentials@v6.3.0
@@ -58,6 +84,27 @@ jobs:
         uses: hashicorp/setup-terraform@v4
         with:
           terraform_version: 1.17.2
+
+      - name: Reconcile previously deleted validation resources
+        if: github.event_name == 'workflow_dispatch'
+        id: preflight
+        working-directory: 05_ansible_final/terraform
+        run: |
+          terraform init -input=false
+          expected=$(printf '%s\n' \
+            aws_instance.app aws_key_pair.ansible aws_lb.app \
+            aws_lb_listener.http aws_lb_target_group.app \
+            aws_lb_target_group_attachment.app \
+            aws_security_group.alb aws_security_group.app | sort)
+          managed=$(terraform state list | grep -v '^data\.' | sort || true)
+          if [ -n "$managed" ]; then
+            test "$managed" = "$expected"
+            terraform plan -refresh-only -input=false -out="$RUNNER_TEMP/refresh.tfplan" -no-color > /dev/null
+            missing=$(terraform show -json "$RUNNER_TEMP/refresh.tfplan" | jq -r '.resource_drift[]? | select(.change.actions == ["delete"]) | .address' | sort)
+            test "$missing" = "$expected"
+            terraform apply -input=false -auto-approve "$RUNNER_TEMP/refresh.tfplan"
+          fi
+          test -z "$(terraform state list | grep -v '^data\.' || true)"
 
       - name: Apply Terraform
         working-directory: 05_ansible_final/terraform
@@ -136,7 +183,23 @@ jobs:
         env:
           KEY_FILE: ${{ steps.ansible-files.outputs.key_file }}
           INVENTORY_FILE: ${{ steps.ansible-files.outputs.inventory_file }}
-        run: ansible-playbook -i "$INVENTORY_FILE" ansible/playbook.yml --private-key "$KEY_FILE"
+        run: ansible-playbook -i "$INVENTORY_FILE" 05_ansible_final/ansible/playbook.yml --private-key "$KEY_FILE"
+
+      - name: Verify application through ALB
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          ALB_DNS_NAME: ${{ steps.terraform.outputs.alb_dns_name }}
+        run: |
+          for attempt in {1..24}; do
+            response=$(curl --fail --silent --show-error --max-time 10 "http://$ALB_DNS_NAME/" || true)
+            if [ "$response" = 'Hello, AWS! (Ansible)' ]; then
+              echo 'ALB returned the expected application response'
+              exit 0
+            fi
+            sleep 10
+          done
+          echo 'ALB did not return the expected response' >&2
+          exit 1
 
       - name: Remove temporary SSH access
         if: always() && steps.ssh-rule.outputs.rule_id != ''
@@ -163,3 +226,14 @@ jobs:
       - name: Remove temporary files
         if: always()
         run: rm -f "$RUNNER_TEMP/ansible-final-key" "$RUNNER_TEMP/ansible-inventory.ini"
+
+      - name: Destroy validation resources
+        if: always() && github.event_name == 'workflow_dispatch' && steps.preflight.outcome == 'success'
+        id: cleanup
+        working-directory: 05_ansible_final/terraform
+        run: terraform destroy -input=false -auto-approve
+
+      - name: Verify validation state is empty
+        if: always() && github.event_name == 'workflow_dispatch' && steps.cleanup.outcome == 'success'
+        working-directory: 05_ansible_final/terraform
+        run: test -z "$(terraform state list | grep -v '^data\.' || true)"
