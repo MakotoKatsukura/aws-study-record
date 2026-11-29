@@ -164,19 +164,37 @@ aws cloudformation wait stack-delete-complete \
 
 ## 7. 動作確認
 
+AWS環境にデプロイし、インフラ構成、通信経路、セキュリティ、監視・通知について動作確認を実施しました。
+
+以下は、ハンズオン実施時の検証記録に基づく結果です。
+
 | 確認項目 | 期待する結果 | 検証結果 |
 |---|---|---|
-| スタック作成 | CREATE_COMPLETE | 未記録 |
-| ALBターゲット | Healthy | 未記録 |
-| Webページ | HTTP 200・It works from EC2 | 未記録 |
-| EC2管理アクセス | Session Managerで接続可能 | 未記録 |
-| RDS | 非公開・暗号化有効 | 未記録 |
-| WAF | /waf-block-test でHTTP 403 | 未記録 |
-| WAFログ | CloudWatch Logsへの出力 | 未記録 |
-| 監視・通知 | アラーム設定の反映・SNS通知 | 未記録 |
-| スタック削除 | 削除完了 | 未記録 |
+| スタック作成 | CREATE_COMPLETE | ✅ CREATE_COMPLETEを確認（2026-08-30） |
+| ALBターゲット | Healthy | ✅ Healthyを確認（2026-08-30） |
+| Webページ | サンプルページの表示 | ✅ `It works from EC2` の表示を確認 |
+| EC2管理アクセス | Session Managerで接続可能 | ✅ EC2への接続を確認 |
+| RDS | 非公開・ストレージ暗号化有効 | ✅ パブリックアクセス無効・暗号化有効を確認 |
+| WAF | `/waf-block-test` でHTTP 403 | ✅ 403 Forbiddenを確認 |
+| WAFログ | CloudWatch Logsへの出力 | ✅ `BlockWafTestPath`・`BLOCK` のイベントを確認 |
+| 監視・通知 | アラームの状態遷移・SNS通知 | ✅ ALARM・OKへの状態遷移および通知メールの受信を確認 |
+| スタック削除 | DELETE_COMPLETE | ✅ DELETE_COMPLETEを確認 |
 
-※検証結果は実際のAWS環境での確認内容に基づいて記録します。
+### 7.1 監視・通知の検証
+
+CloudWatch Alarmの動作を検証するため、一時的にCPU使用率のしきい値を変更しました。
+
+- しきい値を70%から0.5%に変更し、`ALARM` への状態遷移を確認
+- SNSサブスクリプションを承認し、通知メールの受信を確認
+- 検証後、しきい値を70%に戻し、`OK` への状態遷移を確認
+
+監視設定の反映だけでなく、アラームの状態遷移からメール通知までの動作を確認しました。
+
+### 7.2 検証結果の補足
+
+- Webページはブラウザでの表示を確認しており、HTTPステータスコードの記録はありません。
+- 検証終了後はスタックを削除し、`DELETE_COMPLETE` を確認しました。
+- 本検証結果はハンズオン実施時の記録に基づくものです。
 
 ## 8. トラブルシューティング
 
