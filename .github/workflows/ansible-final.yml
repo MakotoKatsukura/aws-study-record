@@ -1,6 +1,12 @@
 name: Ansible final assignment
 
 on:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - .github/workflows/ansible-final.yml
+      - 04_ansible_final/**
   push:
     branches:
       - feature/43-ansible-final-project
@@ -12,7 +18,31 @@ permissions:
   contents: read
 
 jobs:
+  verify:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up Java 21
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Build Spring Boot application
+        working-directory: 04_ansible_final/application
+        run: ./gradlew build --no-daemon
+
+      - name: Install Ansible
+        run: python -m pip install ansible-core
+
+      - name: Check Playbook syntax
+        run: ansible-playbook -i 04_ansible_final/ansible/inventory.ini 04_ansible_final/ansible/playbook.yml --syntax-check
+
   deploy:
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     defaults:
       run:
