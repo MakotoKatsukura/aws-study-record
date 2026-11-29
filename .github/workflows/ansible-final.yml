@@ -11,7 +11,6 @@ on:
   push:
     branches:
       - feature/43-ansible-final-project
-      - codex/reorganize-ansible-final
     paths:
       - .github/workflows/ansible-final.yml
       - 05_ansible_final/**
@@ -44,7 +43,7 @@ jobs:
         run: ansible-playbook -i 05_ansible_final/ansible/inventory.ini 05_ansible_final/ansible/playbook.yml --syntax-check
 
   deploy:
-    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' || github.ref_name == 'codex/reorganize-ansible-final')
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -87,7 +86,7 @@ jobs:
           terraform_version: 1.17.2
 
       - name: Reconcile previously deleted validation resources
-        if: (github.event_name == 'workflow_dispatch' || github.ref_name == 'codex/reorganize-ansible-final')
+        if: github.event_name == 'workflow_dispatch'
         id: preflight
         working-directory: 05_ansible_final/terraform
         run: |
@@ -187,7 +186,7 @@ jobs:
         run: ansible-playbook -i "$INVENTORY_FILE" 05_ansible_final/ansible/playbook.yml --private-key "$KEY_FILE"
 
       - name: Verify application through ALB
-        if: (github.event_name == 'workflow_dispatch' || github.ref_name == 'codex/reorganize-ansible-final')
+        if: github.event_name == 'workflow_dispatch'
         env:
           ALB_DNS_NAME: ${{ steps.terraform.outputs.alb_dns_name }}
         run: |
@@ -229,12 +228,12 @@ jobs:
         run: rm -f "$RUNNER_TEMP/ansible-final-key" "$RUNNER_TEMP/ansible-inventory.ini"
 
       - name: Destroy validation resources
-        if: always() && (github.event_name == 'workflow_dispatch' || github.ref_name == 'codex/reorganize-ansible-final') && steps.preflight.outcome == 'success'
+        if: always() && github.event_name == 'workflow_dispatch' && steps.preflight.outcome == 'success'
         id: cleanup
         working-directory: 05_ansible_final/terraform
         run: terraform destroy -input=false -auto-approve
 
       - name: Verify validation state is empty
-        if: always() && (github.event_name == 'workflow_dispatch' || github.ref_name == 'codex/reorganize-ansible-final') && steps.cleanup.outcome == 'success'
+        if: always() && github.event_name == 'workflow_dispatch' && steps.cleanup.outcome == 'success'
         working-directory: 05_ansible_final/terraform
         run: test -z "$(terraform state list | grep -v '^data\.' || true)"
