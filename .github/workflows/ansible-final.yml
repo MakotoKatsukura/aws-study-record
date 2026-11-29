@@ -10,6 +10,7 @@ on:
   push:
     branches:
       - feature/43-ansible-final-project
+      - codex/reorganize-ansible-final
     paths:
       - .github/workflows/ansible-final.yml
       - 04_ansible_final/**
@@ -83,6 +84,14 @@ jobs:
         uses: hashicorp/setup-terraform@v4
         with:
           terraform_version: 1.17.2
+
+      - name: Check validation state is empty
+        if: github.ref_name == 'codex/reorganize-ansible-final'
+        id: preflight
+        working-directory: 04_ansible_final/terraform
+        run: |
+          terraform init -input=false
+          test -z "$(terraform state list)"
 
       - name: Apply Terraform
         working-directory: 04_ansible_final/terraform
@@ -163,6 +172,22 @@ jobs:
           INVENTORY_FILE: ${{ steps.ansible-files.outputs.inventory_file }}
         run: ansible-playbook -i "$INVENTORY_FILE" 04_ansible_final/ansible/playbook.yml --private-key "$KEY_FILE"
 
+      - name: Verify application through ALB
+        if: github.ref_name == 'codex/reorganize-ansible-final'
+        env:
+          ALB_DNS_NAME: ${{ steps.terraform.outputs.alb_dns_name }}
+        run: |
+          for attempt in {1..24}; do
+            response=$(curl --fail --silent --show-error --max-time 10 "http://$ALB_DNS_NAME/" || true)
+            if [ "$response" = 'Hello, AWS! (Ansible)' ]; then
+              echo 'ALB returned the expected application response'
+              exit 0
+            fi
+            sleep 10
+          done
+          echo 'ALB did not return the expected response' >&2
+          exit 1
+
       - name: Remove temporary SSH access
         if: always() && steps.ssh-rule.outputs.rule_id != ''
         env:
@@ -188,3 +213,14 @@ jobs:
       - name: Remove temporary files
         if: always()
         run: rm -f "$RUNNER_TEMP/ansible-final-key" "$RUNNER_TEMP/ansible-inventory.ini"
+
+      - name: Destroy validation resources
+        if: always() && github.ref_name == 'codex/reorganize-ansible-final' && steps.preflight.outcome == 'success'
+        id: cleanup
+        working-directory: 04_ansible_final/terraform
+        run: terraform destroy -input=false -auto-approve
+
+      - name: Verify validation state is empty
+        if: always() && github.ref_name == 'codex/reorganize-ansible-final' && steps.cleanup.outcome == 'success'
+        working-directory: 04_ansible_final/terraform
+        run: test -z "$(terraform state list)"
