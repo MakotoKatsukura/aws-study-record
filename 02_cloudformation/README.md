@@ -1,78 +1,97 @@
-# CloudFormation ハンズオン
+# AWS CloudFormationによるインフラ構築・セキュリティ設定
 
-AWS CloudFormation テンプレートを使って、Webアプリケーション用のネットワーク、EC2、RDS、Application Load Balancer などを構築するハンズオンです。
+AWS CloudFormationでネットワーク、Webサーバー、データベース、監視・セキュリティ関連のAWSリソースを定義するハンズオンです。テンプレートを通じて、Infrastructure as Code（IaC）、リソース間の依存関係、スタックのライフサイクル管理を学びます。
+
+このREADMEはテンプレートの内容と操作手順を説明します。AWS環境へのデプロイ結果やサービスの動作確認結果は、実施した記録に基づいて別途追記してください。
+
+## 学習内容
+
+- CloudFormationテンプレートの構造と主要な組み込み関数
+- Parameters、Outputsを使った設定値の入力と作成結果の参照
+- VPC、サブネット、ルート、Security Groupによるネットワーク構成
+- ALB、EC2、RDSを組み合わせたWebシステムの構成
+- AWS WAF、CloudWatch Logs、CloudWatch Alarm、SNSによるセキュリティ・監視設定
+- スタックの作成、更新、確認、削除
+
+## 使用技術・主なリソース
+
+| 分類 | 技術・サービス | 用途 |
+|---|---|---|
+| IaC | AWS CloudFormation、YAML | AWSリソースの定義とスタック管理 |
+| ネットワーク | VPC、Public/Private Subnet、Internet Gateway、NAT Gateway | 2つのAvailability Zoneにネットワークを構成 |
+| Web | Application Load Balancer、Amazon EC2、Apache HTTP Server | ALB経由でEC2上のサンプルページを公開 |
+| データベース | Amazon RDS for MySQL | Private Subnetにデータベースを配置 |
+| セキュリティ | Security Group、AWS WAF | 通信元の制限とALBへのWeb ACL適用 |
+| 運用・監視 | AWS Systems Manager、Amazon CloudWatch、Amazon SNS | EC2の管理、WAFログ保存、CPUアラーム通知 |
+| バージョン管理 | Git、GitHub | テンプレートと変更履歴の管理 |
 
 ## 構成
 
-テンプレート [cloudformation-handson-202608.yml](./cloudformation-handson-202608.yml) では、主に次のリソースを定義しています。
-
-| 分類 | 主なリソース | 役割 |
-|---|---|---|
-| ネットワーク | VPC、Public Subnet、Private Subnet、Internet Gateway、NAT Gateway | 複数のAvailability Zoneにネットワークを構成 |
-| Web | Application Load Balancer、EC2、Security Group | インターネットからのHTTPリクエストを、Private Subnet内のEC2へ転送 |
-| データベース | RDS for MySQL、DB Subnet Group | Private Subnetにデータベースを配置 |
-| 運用・管理 | IAM Role、AWS Systems Manager、CloudWatch Alarm、SNS | EC2のSystems Manager接続、CPU使用率の監視とメール通知 |
-| セキュリティ | AWS WAF、CloudWatch Logs | ALBに対するWeb ACLの適用とWAFログの保存 |
-
-通信経路の概要は次のとおりです。
+テンプレート: [cloudformation-handson-202608.yml](./cloudformation-handson-202608.yml)
 
 ~~~mermaid
 flowchart LR
-    User[利用者] -->|HTTP :80| ALB[Application Load Balancer]
-    ALB -->|HTTP :80| EC2[EC2<br/>Private Subnet]
-    EC2 -->|MySQL :3306| RDS[(RDS for MySQL<br/>Private Subnet)]
+    User[利用者] -->|HTTP :80| WAF[AWS WAF]
+    WAF --> ALB[Application Load Balancer<br/>Public Subnets x 2 AZ]
+    ALB -->|HTTP :80| EC2[EC2 / Apache<br/>Private Subnet]
+    EC2 -->|MySQL :3306| RDS[(RDS for MySQL<br/>Private Subnets)]
     EC2 -->|外向き通信| NAT[NAT Gateway]
     NAT --> IGW[Internet Gateway]
-    WAF[AWS WAF] -. ALBに関連付け .-> ALB
-    Alarm[CloudWatch Alarm] --> SNS[SNSメール通知]
-    WAF --> Logs[CloudWatch Logs]
+    WAF -->|WAFログ| Logs[CloudWatch Logs]
+    EC2 -->|CPU使用率| Alarm[CloudWatch Alarm]
+    Alarm --> SNS[SNSメール通知]
+    SSM[AWS Systems Manager] -. EC2管理 .-> EC2
 ~~~
 
-このテンプレートのEC2にはApache HTTP Serverをインストールし、It works from EC2 を返す設定があります。RDSも作成しますが、このサンプルWebページからRDSへ接続するアプリケーション処理は含まれていません。
+ALBからEC2へHTTPリクエストを転送し、EC2にはApache HTTP Serverをインストールして `It works from EC2` を返す設定です。RDSも作成しますが、サンプルページからデータベースへ接続するアプリケーション処理は含まれていません。
 
 ## テンプレートで実装した工夫
 
-CloudFormationの機能を使うだけでなく、設定の再利用、通信範囲の制限、作成順序の制御、運用時の確認を意識して定義しています。
-
-| 工夫 | テンプレートでの実装 | 意図 |
+| 工夫 | 実装 | 目的・効果 |
 |---|---|---|
-| 環境に合わせた値の指定 | EC2・RDSのインスタンスタイプをParameters化し、既定値と選択可能な値を指定。DB名やユーザー名には入力条件を設定 | スタック作成時に設定を選べるようにし、入力可能な値を制限 |
-| リージョン内のAvailability Zoneを参照 | `!GetAZs` と `!Select` で利用可能なAZから2つを選択 | AZ名を固定せず、リージョンに応じてサブネットを配置 |
-| 通信元をSecurity Groupで限定 | EC2のHTTP受信はALBのSecurity Groupから、RDSのMySQL受信はEC2のSecurity Groupからのみ許可 | インターネットからEC2やRDSへ直接接続できるルールを作らない |
-| EC2の管理経路を分離 | EC2をPrivate Subnetに置き、`AmazonSSMManagedInstanceCore` を付与。EC2の受信ルールにSSHを定義しない | Systems Managerを使う管理経路と、ALB経由のWeb通信を分ける |
-| リソース名をスタック名から生成 | `!Sub` を使い、リソースのNameタグや監視・ログ関連の名前にスタック名を含める | スタックごとのリソースを識別しやすくする |
-| リソースの作成順序を明示 | NAT GatewayとPublic RouteはInternet Gatewayの接続後、EC2はPrivate Routeの作成後に作成するよう `DependsOn` を設定 | 依存するネットワークリソースが整ってから次のリソースを作成 |
-| 認証情報とRDSを保護 | RDSを非公開にし、ストレージ暗号化を有効化。マスターパスワードはRDSの管理機能でSecrets Managerに保存 | パスワードをテンプレートに直接記載せず、データベースへの外部公開を避ける |
-| WAFの動作を段階的に確認 | AWS管理のCommon Rule SetはCountで評価し、`/waf-block-test` は個別ルールでBlock。WAFログの保持期間を30日に設定 | 管理ルールの検知状況を記録しつつ、テスト用パスでブロック動作を確認できる構成 |
-| 監視対象と通知条件を明示 | EC2のCPU平均使用率が70%以上となる状態を、5分間隔の3評価期間中2回検知したときSNSへ通知 | 監視対象、しきい値、評価条件、通知先をテンプレートで管理 |
-| 作成後の確認にOutputsを利用 | ALBのDNS名、RDSエンドポイント、Security Group ID、Secrets Manager ARNを出力。リソース参照には `!Ref` と `!GetAtt` を使用 | 作成結果を確認するための値をスタックの出力から取得 |
+| 設定値のパラメータ化 | EC2・RDSのインスタンスタイプを選択式にし、DB名・ユーザー名には入力条件を設定 | スタック作成時に値を選択でき、入力条件を検証できる |
+| AMIの動的参照 | Systems ManagerのAmazon Linux 2023公開パラメータをAMI IDとして参照 | AMI IDをテンプレートに固定で記述しない |
+| AZの選択 | `!GetAZs` と `!Select` でリージョン内の2つのAZを選択 | AZ名を直接固定せずにサブネットを配置 |
+| 通信範囲の制限 | EC2のHTTP受信元をALBのSecurity Groupに、RDSのMySQL受信元をEC2のSecurity Groupに限定 | EC2やRDSへの直接のインターネット受信を許可しない |
+| EC2の管理経路 | EC2をPrivate Subnetに配置し、Systems Manager用のIAMロールを付与。EC2の受信ルールにSSHを設定しない | Web通信と管理アクセスの経路を分ける |
+| リソース名の識別 | `!Sub` でスタック名をNameタグや関連リソース名に含める | スタックごとのリソースを見分けやすくする |
+| 作成順序の制御 | `DependsOn` でInternet Gatewayの接続後にルート・NAT Gatewayを作成し、Private Route作成後にEC2を作成 | 依存するネットワークリソースの作成順を明示する |
+| RDS認証情報の管理 | ストレージ暗号化を有効にし、マスターパスワードはRDSの管理機能でSecrets Managerに保存。RDSは非公開 | パスワードをテンプレートに直接記載せず、データベースを外部公開しない |
+| WAFルールの検証 | AWS Managed Rules Common Rule SetはCountで評価し、`/waf-block-test` は個別ルールでBlock。WAFログの保持期間を30日に設定 | 管理ルールの検知状況を記録しながら、テスト用パスのブロック動作を確認できる構成 |
+| 監視と通知 | EC2のCPU平均使用率が70%以上となる状態を、5分間隔の3評価期間中2回検知した場合にSNSへ通知 | 監視対象、しきい値、評価条件、通知先をコードで管理 |
+| 作成結果の参照 | `Outputs` にALB DNS名、RDSエンドポイント、Security Group ID、Secrets Manager ARNを定義し、`!Ref` と `!GetAtt` で値を参照 | 作成後に必要な情報をスタック出力から確認できる |
 
-このテンプレートでは複数スタック間の連携は行っていないため、`Export` / `ImportValue` は使用していません。
+このテンプレートは単一のスタックで構成しているため、複数スタック間の連携に使う `Export` / `ImportValue` は使用していません。
 
-RDSには `DeletionPolicy: Delete` と `UpdateReplacePolicy: Delete` を設定し、削除保護とバックアップ保持期間も無効にしています。ハンズオン後の削除を想定した構成ですが、スタック削除や置換時にデータベースが削除されるため、継続利用するデータを保存しないでください。
+RDSには `DeletionPolicy: Delete` と `UpdateReplacePolicy: Delete` が設定され、削除保護とバックアップ保持期間も無効です。ハンズオン後の削除を想定した設定ですが、スタック削除や置換によりデータベースが削除されるため、継続利用するデータを保存しないでください。
 
 ## パラメータ
 
 | パラメータ | 必須 | 内容 |
 |---|---:|---|
-| `NotificationEmail` | はい | CloudWatch Alarmの通知先メールアドレス |
-| `Ec2InstanceType` | いいえ | EC2インスタンスタイプ。既定値は `t2.micro` |
+| `NotificationEmail` | はい | CloudWatch Alarm通知先のメールアドレス |
+| `Ec2InstanceType` | いいえ | EC2のインスタンスタイプ。既定値は `t2.micro` |
 | `LatestAmiId` | いいえ | Amazon Linux 2023のAMIを参照するSystems Managerパラメータ |
 | `DbInstanceClass` | いいえ | RDSインスタンスクラス。既定値は `db.t3.micro` |
 | `DbName` | いいえ | 初期データベース名。既定値は `sampledb` |
 | `DbMasterUsername` | いいえ | RDSマスターユーザー名。既定値は `admin` |
 
-RDSのマスターパスワードはテンプレートに直接記述せず、RDSのパスワード管理機能を使ってAWS Secrets Managerで管理する設定です。
-
-## デプロイ
+## デプロイ手順
 
 ### 前提条件
 
-- AWS CLIをインストールしていること
-- 対象AWSアカウントとリージョンに対する認証が設定済みであること
-- CloudFormation、VPC、EC2、RDS、ELB、IAM、WAF、CloudWatch Logs、SNSなどを作成できる権限があること
+- AWSアカウントを利用できること
+- AWS CLIがインストールされ、対象アカウントとリージョンへの認証が設定されていること
+- テンプレートが作成するCloudFormation、VPC、EC2、RDS、ELB、IAM、WAF、CloudWatch Logs、SNSなどのリソースを作成できる権限があること
 
-以下は東京リージョンでの実行例です。必要に応じてリージョンと通知先メールアドレスを変更してください。
+リポジトリを取得して、対象ディレクトリへ移動します。
+
+~~~bash
+git clone https://github.com/MakotoKatsukura/aws-study-record.git
+cd aws-study-record/02_cloudformation
+~~~
+
+以下は東京リージョンでのAWS CLI実行例です。AWSアカウント、リージョン、通知先メールアドレスを確認してから実行してください。
 
 テンプレートの構文を検証します。
 
@@ -81,6 +100,8 @@ aws cloudformation validate-template \
   --template-body file://cloudformation-handson-202608.yml \
   --region ap-northeast-1
 ~~~
+
+検証に成功しても、スタック作成やAWSリソースの動作が保証されるわけではありません。
 
 スタックを作成します。
 
@@ -93,52 +114,64 @@ aws cloudformation create-stack \
   --region ap-northeast-1
 ~~~
 
-SNSから届くサブスクリプション確認メールを開き、通知を受け取る場合は承認してください。
+スタック作成の完了を待ちます。
 
-スタックの作成状態を確認します。
+~~~bash
+aws cloudformation wait stack-create-complete \
+  --stack-name aws-study-cloudformation \
+  --region ap-northeast-1
+~~~
+
+SNSから届くサブスクリプション確認メールを承認すると、通知を受信できます。スタックの状態と出力を確認します。
 
 ~~~bash
 aws cloudformation describe-stacks \
   --stack-name aws-study-cloudformation \
-  --query 'Stacks[0].StackStatus' \
-  --output text \
+  --query 'Stacks[0].[StackStatus,Outputs]' \
+  --output json \
   --region ap-northeast-1
 ~~~
 
-`CREATE_COMPLETE` になった後、ALBのDNS名などの出力値を確認できます。
+ALB DNS名をブラウザで開いてWebページを確認できます。WAFのテストルールは `/waf-block-test` へのリクエストをブロックする設定です。CloudWatch LogsでWAFログも確認できます。これらは確認手順であり、AWS環境での実行結果は実施後に記録してください。
 
-~~~bash
-aws cloudformation describe-stacks \
-  --stack-name aws-study-cloudformation \
-  --query 'Stacks[0].Outputs' \
-  --output table \
-  --region ap-northeast-1
-~~~
+## 更新
 
-ALBのDNS名をブラウザで開くと、テンプレートで設定したWebページを確認できます。これは確認手順の説明であり、現時点のAWS環境でのデプロイ結果を示すものではありません。
+テンプレートを変更する場合は、CloudFormationの変更セットなどでリソースの追加・変更・削除・置換を確認してから更新します。更新後はスタックの状態と対象リソースへの反映を確認してください。
+
+## トラブルシューティング
+
+スタックの作成・更新に失敗した場合は、CloudFormationのスタックイベントで失敗したリソースとステータス理由を確認します。テンプレートのプロパティ、リソース間の依存関係、入力パラメータ、IAM権限を順に調査し、実際に発生した事象・原因・対応を記録します。
+
+## 今後の改善候補
+
+- [ ] GitHub Actionsでのテンプレート静的解析（例: cfn-lint）
+- [ ] AWS Managed RulesのCount結果を確認し、必要に応じてBlockへの変更を検討
+- [ ] 継続利用する環境に向けたRDSのバックアップ保持・削除保護の設定
+- [ ] スタック更新時の変更セット確認を含む手順の整備
 
 ## 削除
 
-学習後に不要になったスタックを削除します。
+学習後に不要なスタックを削除します。NAT Gateway、RDS、ロードバランサーなどは利用中に料金が発生する場合があります。削除前に対象アカウント、リージョン、スタック名を確認してください。
 
 ~~~bash
 aws cloudformation delete-stack \
   --stack-name aws-study-cloudformation \
   --region ap-northeast-1
-~~~
 
-削除状態を確認します。
-
-~~~bash
-aws cloudformation describe-stacks \
+aws cloudformation wait stack-delete-complete \
   --stack-name aws-study-cloudformation \
-  --query 'Stacks[0].StackStatus' \
-  --output text \
   --region ap-northeast-1
 ~~~
 
-スタックの作成中はAWSリソースの料金が発生する場合があります。特にNAT Gateway、RDS、ロードバランサーなどの利用料金に注意し、不要になったら削除してください。
+## 参考資料
 
-## 確認状況
+- [AWS CloudFormation ユーザーガイド](https://docs.aws.amazon.com/ja_jp/AWSCloudFormation/latest/UserGuide/Welcome.html)
+- [AWS CloudFormation テンプレートリファレンス](https://docs.aws.amazon.com/ja_jp/AWSCloudFormation/latest/TemplateReference/aws-template-resource-type-ref.html)
+- [AWS WAF デベロッパーガイド](https://docs.aws.amazon.com/ja_jp/waf/latest/developerguide/what-is-aws-waf.html)
+- [Amazon CloudWatch Logs ユーザーガイド](https://docs.aws.amazon.com/ja_jp/AmazonCloudWatch/latest/logs/WhatIsCloudWatchLogs.html)
+- [AWS CLI CloudFormation コマンドリファレンス](https://docs.aws.amazon.com/cli/latest/reference/cloudformation/)
+- [cfn-lint](https://github.com/aws-cloudformation/cfn-lint)
 
-このREADMEはテンプレートの定義をもとに作成しています。AWSアカウントへのデプロイ、ブラウザでの表示、CloudWatch AlarmやWAFログの動作は、この文書の作成時点では確認していません。
+---
+
+[リポジトリのトップページに戻る](../README.md)
