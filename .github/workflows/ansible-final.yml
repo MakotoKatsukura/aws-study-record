@@ -7,13 +7,13 @@ on:
       - main
     paths:
       - .github/workflows/ansible-final.yml
-      - 04_ansible_final/**
+      - 05_ansible_final/**
   push:
     branches:
       - feature/43-ansible-final-project
     paths:
       - .github/workflows/ansible-final.yml
-      - 04_ansible_final/**
+      - 05_ansible_final/**
 
 permissions:
   contents: read
@@ -33,14 +33,14 @@ jobs:
           java-version: "21"
 
       - name: Build Spring Boot application
-        working-directory: 04_ansible_final/application
+        working-directory: 05_ansible_final/application
         run: ./gradlew build --no-daemon
 
       - name: Install Ansible
         run: python -m pip install ansible-core
 
       - name: Check Playbook syntax
-        run: ansible-playbook -i 04_ansible_final/ansible/inventory.ini 04_ansible_final/ansible/playbook.yml --syntax-check
+        run: ansible-playbook -i 05_ansible_final/ansible/inventory.ini 05_ansible_final/ansible/playbook.yml --syntax-check
 
   deploy:
     if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
@@ -64,14 +64,14 @@ jobs:
           java-version: "21"
 
       - name: Build Spring Boot application
-        working-directory: 04_ansible_final/application
+        working-directory: 05_ansible_final/application
         run: ./gradlew build --no-daemon
 
       - name: Install Ansible
         run: python -m pip install ansible-core
 
       - name: Check Playbook syntax
-        run: ansible-playbook -i 04_ansible_final/ansible/inventory.ini 04_ansible_final/ansible/playbook.yml --syntax-check
+        run: ansible-playbook -i 05_ansible_final/ansible/inventory.ini 05_ansible_final/ansible/playbook.yml --syntax-check
 
       - name: Configure AWS credentials
         uses: aws-actions/configure-aws-credentials@v6.3.0
@@ -88,7 +88,7 @@ jobs:
       - name: Reconcile previously deleted validation resources
         if: github.event_name == 'workflow_dispatch'
         id: preflight
-        working-directory: 04_ansible_final/terraform
+        working-directory: 05_ansible_final/terraform
         run: |
           terraform init -input=false
           expected=$(printf '%s\n' \
@@ -107,7 +107,7 @@ jobs:
           test -z "$(terraform state list | grep -v '^data\.' || true)"
 
       - name: Apply Terraform
-        working-directory: 04_ansible_final/terraform
+        working-directory: 05_ansible_final/terraform
         run: |
           terraform init -input=false
           terraform apply -input=false -auto-approve
@@ -183,7 +183,7 @@ jobs:
         env:
           KEY_FILE: ${{ steps.ansible-files.outputs.key_file }}
           INVENTORY_FILE: ${{ steps.ansible-files.outputs.inventory_file }}
-        run: ansible-playbook -i "$INVENTORY_FILE" 04_ansible_final/ansible/playbook.yml --private-key "$KEY_FILE"
+        run: ansible-playbook -i "$INVENTORY_FILE" 05_ansible_final/ansible/playbook.yml --private-key "$KEY_FILE"
 
       - name: Verify application through ALB
         if: github.event_name == 'workflow_dispatch'
@@ -230,10 +230,10 @@ jobs:
       - name: Destroy validation resources
         if: always() && github.event_name == 'workflow_dispatch' && steps.preflight.outcome == 'success'
         id: cleanup
-        working-directory: 04_ansible_final/terraform
+        working-directory: 05_ansible_final/terraform
         run: terraform destroy -input=false -auto-approve
 
       - name: Verify validation state is empty
         if: always() && github.event_name == 'workflow_dispatch' && steps.cleanup.outcome == 'success'
-        working-directory: 04_ansible_final/terraform
+        working-directory: 05_ansible_final/terraform
         run: test -z "$(terraform state list | grep -v '^data\.' || true)"
