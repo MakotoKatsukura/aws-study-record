@@ -16,6 +16,6 @@ GitHub ActionsからTerraformでEC2・ALBを作成し、AnsibleでSpring Bootア
 3. AnsibleがJARをEC2へコピーし、アプリのサービスを起動する。JARの変更時はサービスを再起動する。
 4. ALB経由の画面表示を確認する。
 
-ワークフローは[`.github/workflows/ansible-final.yml`](../.github/workflows/ansible-final.yml)です。AWSリソースの削除はワークフローに含まれません。
+ワークフローは[`.github/workflows/ansible-final.yml`](../.github/workflows/ansible-final.yml)です。PRではビルドとPlaybook構文を確認します。手動実行ではAWS環境の作成・ALB応答確認・削除まで行います。
 
 ローカルでアプリをビルドする場合は`application/`内で`./gradlew build --no-daemon`を実行します。
