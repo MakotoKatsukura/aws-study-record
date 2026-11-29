@@ -1,5 +1,3 @@
-# aws-study-recordリポジトリ
-
 # AWS Infrastructure & DevOps ポートフォリオ
 AWSのインフラ構築・構成管理・自動化に関する学習および実践内容をまとめたポートフォリオです。
 
