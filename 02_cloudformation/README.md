@@ -32,22 +32,22 @@ IaCによる環境構築を通じて、再現性・保守性・セキュリテ�
 
 - CloudFormationによるインフラ構成管理
 - Parameters・Outputs・組み込み関数の活用
-- AWSリソース間の依存関係の理解
-- ネットワーク分離とセキュリティ設計
-- ログ管理・監視・通知の設定
-- スタックの作成・更新・削除
+- VPC、サブネット、ルート、Security Groupによるネットワーク構成
+- ALB、EC2、RDSを組み合わせたWebシステムの構成
+- AWS WAF、CloudWatch Logs、CloudWatch Alarm、SNSによるセキュリティ・監視設定
+- スタックの作成、更新、確認、削除
 
 ## 3. 使用技術
 
-| 分類 | 技術・サービス |
-|---|---|
-| IaC | CloudFormation / YAML |
-| ネットワーク | VPC / Subnet / Internet Gateway / NAT Gateway |
-| Web | ALB / EC2 / Apache HTTP Server |
-| データベース | RDS for MySQL |
-| セキュリティ | Security Group / IAM / AWS WAF / Secrets Manager |
-| 運用・監視 | Systems Manager / CloudWatch / SNS |
-| 操作・変更管理 | AWS CLI / Git / GitHub |
+| 分類      | 技術・サービス                                                 | 用途                             |
+| ------- | ------------------------------------------------------- | ------------------------------ |
+| IaC     | AWS CloudFormation、YAML                                 | AWSリソースの定義とスタック管理              |
+| ネットワーク  | VPC、Public/Private Subnet、Internet Gateway、NAT Gateway  | 2つのAvailability Zoneにネットワークを構成 |
+| Web     | Application Load Balancer、Amazon EC2、Apache HTTP Server | ALB経由でEC2上のサンプルページを公開          |
+| データベース  | Amazon RDS for MySQL                                    | Private Subnetにデータベースを配置       |
+| セキュリティ  | Security Group、AWS WAF                                  | 通信元の制限とALBへのWeb ACL適用          |
+| 運用・監視   | AWS Systems Manager、Amazon CloudWatch、Amazon SNS        | EC2の管理、WAFログ保存、CPUアラーム通知       |
+| バージョン管理 | Git、GitHub                                              | テンプレートと変更履歴の管理                 |
 
 ## 4. AWS構成図
 
@@ -61,33 +61,33 @@ RDSも構築対象に含まれますが、アプリケーションからのデ�
 
 ## 5. 設計意図・実装した工夫
 
-| 工夫 | 実装内容・目的 |
-|---|---|
-| パラメータ化 | EC2・RDSのインスタンスタイプやDB設定値を外部化し、再利用性を向上 |
-| AMIの動的参照 | SSM公開パラメータを利用し、AMI IDのハードコーディングを回避 |
-| AZの動的選択 | `!GetAZs`・`!Select` によるAZ名の固定化回避 |
-| 通信制御 | EC2へのHTTP通信をALBから、RDSへのMySQL通信をEC2からのみに制限 |
-| 管理アクセス | EC2をPrivate Subnetに配置し、SSHではなくSystems Managerによる管理を想定 |
-| 命名規則 | `!Sub` でスタック名をリソース名やタグに反映 |
-| 依存関係 | `DependsOn` によるリソース作成順序の制御 |
-| 認証情報管理 | RDSのパスワードをSecrets Managerで管理し、ストレージ暗号化を有効化 |
-| WAF | マネージドルールをCountで評価し、`/waf-block-test` をBlockする個別ルールを設定 |
-| ログ管理 | WAFログをCloudWatch Logsに保存し、保持期間を30日に設定 |
-| 監視・通知 | EC2のCPU平均使用率が70%以上となる状態を5分間隔の3評価期間中2回検知した場合にSNSへ通知 |
-| Outputs | ALB DNS名・RDSエンドポイント・Security Group ID・Secrets Manager ARNを出力 |
+
+| 工夫         | 実装                                                                                                | 目的・効果                                   |
+| ---------- | ------------------------------------------------------------------------------------------------- | --------------------------------------- |
+| 設定値のパラメータ化 | EC2・RDSのインスタンスタイプを選択式にし、DB名・ユーザー名には入力条件を設定                                                        | スタック作成時に値を選択でき、入力条件を検証できる               |
+| AMIの動的参照   | Systems ManagerのAmazon Linux 2023公開パラメータをAMI IDとして参照                                              | AMI IDをテンプレートに固定で記述しない                  |
+| AZの選択      | `!GetAZs` と `!Select` でリージョン内の2つのAZを選択                                                            | AZ名を直接固定せずにサブネットを配置                     |
+| 通信範囲の制限    | EC2のHTTP受信元をALBのSecurity Groupに、RDSのMySQL受信元をEC2のSecurity Groupに限定                                | EC2やRDSへの直接のインターネット受信を許可しない             |
+| EC2の管理経路   | EC2をPrivate Subnetに配置し、Systems Manager用のIAMロールを付与。EC2の受信ルールにSSHを設定しない                             | Web通信と管理アクセスの経路を分ける                     |
+| リソース名の識別   | `!Sub` でスタック名をNameタグや関連リソース名に含める                                                                  | スタックごとのリソースを見分けやすくする                    |
+| 作成順序の制御    | `DependsOn` でInternet Gatewayの接続後にルート・NAT Gatewayを作成し、Private Route作成後にEC2を作成                     | 依存するネットワークリソースの作成順を明示する                 |
+| RDS認証情報の管理 | ストレージ暗号化を有効にし、マスターパスワードはRDSの管理機能でSecrets Managerに保存。RDSは非公開                                       | パスワードをテンプレートに直接記載せず、データベースを外部公開しない      |
+| WAFルールの検証  | AWS Managed Rules Common Rule SetはCountで評価し、`/waf-block-test` は個別ルールでBlock。WAFログの保持期間を30日に設定      | 管理ルールの検知状況を記録しながら、テスト用パスのブロック動作を確認できる構成 |
+| 監視と通知      | EC2のCPU平均使用率が70%以上となる状態を、5分間隔の3評価期間中2回検知した場合にSNSへ通知                                               | 監視対象、しきい値、評価条件、通知先をコードで管理               |
+| 作成結果の参照    | `Outputs` にALB DNS名、RDSエンドポイント、Security Group ID、Secrets Manager ARNを定義し、`!Ref` と `!GetAtt` で値を参照 | 作成後に必要な情報をスタック出力から確認できる                 |
 
 本構成は単一スタックで管理しているため、`Export` / `ImportValue` は使用していません。
 
 また、学習環境として削除の容易さを重視し、RDSの削除保護・自動バックアップを無効化しています。
 
-## 6. 構築手順
+## 6. デプロイ手順
 
 ### 6.1 前提条件
 
-- AWSアカウント
-- AWS CLIのインストール・認証設定
-- 対象リソースを操作するためのIAM権限
-- SNS通知先のメールアドレス
+- AWSアカウントを利用できること
+- AWS CLIがインストールされ、対象アカウントとリージョンへの認証が設定されていること
+- 対象リソースを操作するためのIAM権限は付与されていること
+- SNS通知先のメールアドレスを設定すること
 
 ### 6.2 パラメータ
 
@@ -193,6 +193,7 @@ aws cloudformation describe-stack-events \
 ## 9. 今後の改善点
 
 本構成は学習環境を想定しています。本番環境への適用には、以下の改善を検討する必要があります。
+(メンターからのフィードバックを参考にしました。)
 
 - [ ] cfn-lint・GitHub Actionsによる静的解析の自動化
 - [ ] ACMを利用したHTTPS化
