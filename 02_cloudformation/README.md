@@ -30,6 +30,27 @@ flowchart LR
 
 このテンプレートのEC2にはApache HTTP Serverをインストールし、It works from EC2 を返す設定があります。RDSも作成しますが、このサンプルWebページからRDSへ接続するアプリケーション処理は含まれていません。
 
+## テンプレートで実装した工夫
+
+CloudFormationの機能を使うだけでなく、設定の再利用、通信範囲の制限、作成順序の制御、運用時の確認を意識して定義しています。
+
+| 工夫 | テンプレートでの実装 | 意図 |
+|---|---|---|
+| 環境に合わせた値の指定 | EC2・RDSのインスタンスタイプをParameters化し、既定値と選択可能な値を指定。DB名やユーザー名には入力条件を設定 | スタック作成時に設定を選べるようにし、入力可能な値を制限 |
+| リージョン内のAvailability Zoneを参照 | `!GetAZs` と `!Select` で利用可能なAZから2つを選択 | AZ名を固定せず、リージョンに応じてサブネットを配置 |
+| 通信元をSecurity Groupで限定 | EC2のHTTP受信はALBのSecurity Groupから、RDSのMySQL受信はEC2のSecurity Groupからのみ許可 | インターネットからEC2やRDSへ直接接続できるルールを作らない |
+| EC2の管理経路を分離 | EC2をPrivate Subnetに置き、`AmazonSSMManagedInstanceCore` を付与。EC2の受信ルールにSSHを定義しない | Systems Managerを使う管理経路と、ALB経由のWeb通信を分ける |
+| リソース名をスタック名から生成 | `!Sub` を使い、リソースのNameタグや監視・ログ関連の名前にスタック名を含める | スタックごとのリソースを識別しやすくする |
+| リソースの作成順序を明示 | NAT GatewayとPublic RouteはInternet Gatewayの接続後、EC2はPrivate Routeの作成後に作成するよう `DependsOn` を設定 | 依存するネットワークリソースが整ってから次のリソースを作成 |
+| 認証情報とRDSを保護 | RDSを非公開にし、ストレージ暗号化を有効化。マスターパスワードはRDSの管理機能でSecrets Managerに保存 | パスワードをテンプレートに直接記載せず、データベースへの外部公開を避ける |
+| WAFの動作を段階的に確認 | AWS管理のCommon Rule SetはCountで評価し、`/waf-block-test` は個別ルールでBlock。WAFログの保持期間を30日に設定 | 管理ルールの検知状況を記録しつつ、テスト用パスでブロック動作を確認できる構成 |
+| 監視対象と通知条件を明示 | EC2のCPU平均使用率が70%以上となる状態を、5分間隔の3評価期間中2回検知したときSNSへ通知 | 監視対象、しきい値、評価条件、通知先をテンプレートで管理 |
+| 作成後の確認にOutputsを利用 | ALBのDNS名、RDSエンドポイント、Security Group ID、Secrets Manager ARNを出力。リソース参照には `!Ref` と `!GetAtt` を使用 | 作成結果を確認するための値をスタックの出力から取得 |
+
+このテンプレートでは複数スタック間の連携は行っていないため、`Export` / `ImportValue` は使用していません。
+
+RDSには `DeletionPolicy: Delete` と `UpdateReplacePolicy: Delete` を設定し、削除保護とバックアップ保持期間も無効にしています。ハンズオン後の削除を想定した構成ですが、スタック削除や置換時にデータベースが削除されるため、継続利用するデータを保存しないでください。
+
 ## パラメータ
 
 | パラメータ | 必須 | 内容 |
