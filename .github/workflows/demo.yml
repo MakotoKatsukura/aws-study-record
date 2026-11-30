@@ -36,7 +36,7 @@ jobs:
         run: terraform init -backend=false -input=false
       - name: Run infrastructure tests
         run: terraform test
-  terraform-deploy:
+  terraform-cleanup:
     needs: terraform-test
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
@@ -57,7 +57,7 @@ jobs:
           terraform_version: 1.16.3
       - name: Initialize Terraform with S3 backend
         run: terraform init -input=false
-      - name: Create Terraform plan
-        run: terraform plan -input=false -out=tfplan
-      - name: Apply the Terraform plan
-        run: terraform apply -input=false tfplan
+      - name: Review destroy plan
+        run: terraform plan -destroy -input=false -out=destroy.tfplan
+      - name: Destroy Terraform resources
+        run: terraform apply -input=false destroy.tfplan
