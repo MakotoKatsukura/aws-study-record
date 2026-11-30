@@ -91,6 +91,30 @@ PRではbackendを初期化せずTerraform testを実行し、デプロイjobは
 
 実装経緯：[PR #5](https://github.com/MakotoKatsukura/aws-study-record/pull/5)でTerraformによる環境再構築、[PR #6](https://github.com/MakotoKatsukura/aws-study-record/pull/6)でCI/CDを設定しました。
 
+### 手動での構築・削除
+
+Terraform 1.16以上2.0未満、AWS認証情報、S3 backend用のバケットを用意します。作業前に対象AWSアカウント、`backend.tf`の保存先、既存state、変数を確認してください。既存のbackend設定は作成者の環境用です。SNS通知先のメールアドレスは変数として指定し、購読確認メールを承認します。
+
+~~~bash
+git clone https://github.com/MakotoKatsukura/aws-study-record.git
+cd aws-study-record/03_terraform
+terraform init
+terraform fmt -check
+terraform validate
+terraform plan
+terraform apply
+terraform output
+~~~
+
+planの追加・変更・削除を確認してからapplyします。削除時も対象stateと削除内容を確認します。
+
+~~~bash
+terraform plan -destroy
+terraform destroy
+~~~
+
+RDSのデータは削除されます。NAT Gateway、ALB、RDSなどは利用中に料金が発生します。S3 backendはTerraformの管理対象外で、destroy後も残ります。`sensitive`指定は値の表示を抑えるだけで、stateから値を除外しません。state、tfvars、planファイルは公開しないでください。
+
 ## 7. 動作確認
 
 以下はPRとGitHub Actionsに記録されたTerraformの検証・デプロイ実績です。AWSリソースの現在の稼働状態を示すものではありません。
@@ -141,6 +165,7 @@ CloudFormationで構築した環境をTerraformで再構築し、リソース定
 | AMI | SSM公開パラメータの最新AMIを参照 | 動作確認済みAMIを固定し、更新手順を運用 | 再現性・セキュリティ |
 | Security Groupの送信 | IPv4宛ての全送信を許可 | 必要な宛先・ポートへ制限できるか検討 | セキュリティ |
 | state | S3 backendを利用 | 専用権限、監査、復旧・保護設定を確認し、stateへのアクセスを制限 | セキュリティ・運用 |
+| GitHub ActionsのAWS認証 | GitHub SecretsにAWSアクセスキーを登録 | OIDCでAWSのIAMロールを引き受け、一時的な認証情報を利用する | セキュリティ・運用 |
 
 学習環境では、構成要素を一通り試せることと料金を抑えることを優先しています。本番利用では、冗長化やバックアップに伴う費用と、障害時の可用性・復旧要件を比較して設計する必要があります。
 
