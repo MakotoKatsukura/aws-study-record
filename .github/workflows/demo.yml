@@ -4,8 +4,9 @@ on:
     branches:
       - main
     paths:
-      - .github/workflows/demo.yml
-      - 03_terraform/**
+      - 03_terraform/*.tf
+      - 03_terraform/*.tftest.hcl
+      - 03_terraform/.terraform.lock.hcl
   pull_request:
     branches:
       - main
@@ -36,7 +37,7 @@ jobs:
         run: terraform init -backend=false -input=false
       - name: Run infrastructure tests
         run: terraform test
-  terraform-cleanup:
+  terraform-deploy:
     needs: terraform-test
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
@@ -57,7 +58,7 @@ jobs:
           terraform_version: 1.16.3
       - name: Initialize Terraform with S3 backend
         run: terraform init -input=false
-      - name: Review destroy plan
-        run: terraform plan -destroy -input=false -out=destroy.tfplan
-      - name: Destroy Terraform resources
-        run: terraform apply -input=false destroy.tfplan
+      - name: Create Terraform plan
+        run: terraform plan -input=false -out=tfplan
+      - name: Apply the Terraform plan
+        run: terraform apply -input=false tfplan
