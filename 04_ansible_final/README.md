@@ -1,8 +1,8 @@
-# Ansibleによる環境構築・アプリケーションデプロイ
+# Terraform・Ansible・GitHub ActionsによるAWS環境構築とアプリ自動デプロイ
 
 ![AWS](https://img.shields.io/badge/AWS-FF9900?style=flat-square)
-![Ansible](https://img.shields.io/badge/Ansible-EE0000?style=flat-square)
 ![Terraform](https://img.shields.io/badge/Terraform-844FBA?style=flat-square)
+![Ansible](https://img.shields.io/badge/Ansible-EE0000?style=flat-square)
 ![GitHub Actions](https://img.shields.io/badge/GitHub_Actions-2088FF?style=flat-square)
 
 ## 目次
@@ -12,93 +12,116 @@
 - [3. 使用技術](#3-使用技術)
 - [4. AWS構成図](#4-aws構成図)
 - [5. 設計意図・実装した工夫](#5-設計意図実装した工夫)
-- [6. デプロイ手順](#6-デプロイ手順)
-- [7. 動作確認](#7-動作確認)
-- [8. トラブルシューティング](#8-トラブルシューティング)
-- [9. 今後の改善点](#9-今後の改善点)
-- [10. 参考資料](#10-参考資料)
+- [6. CI/CD処理フロー](#6-cicd処理フロー)
+- [7. Ansibleによる構成管理](#7-ansibleによる構成管理)
+- [8. 実行手順](#8-実行手順)
+- [9. 動作確認](#9-動作確認)
+- [10. トラブルシューティング](#10-トラブルシューティング)
+- [11. 設計上の制約と本番環境への改善案](#11-設計上の制約と本番環境への改善案)
+- [12. 参考資料](#12-参考資料)
 
 ## 1. 概要
 
-GitHub ActionsからTerraformで課題用EC2・ALBなどを作成し、AnsibleでJavaの導入、Spring Bootアプリの配置、systemdサービスの起動まで自動化したハンズオンです。
-
-GitHubへのpushをきっかけに一連の処理を実行し、ALB経由でアプリの表示を確認しました。アプリ変更後の再デプロイと、handlerによるサービス再起動も確認しています。データベースは使用しません。
+[CloudFormation](../02_cloudformation/)による構築と[Terraform](../03_terraform/)による再構築から発展した最終課題です。GitHub ActionsでSpring BootのJARをビルドし、TerraformでEC2・ALBなどを構築、AnsibleでJavaとアプリを設定します。手動実行ではALB経由の応答確認、Terraform管理リソースの削除、stateが空になったことの確認まで自動化しました。対象ブランチへのpushでは環境を残します。
 
 | ディレクトリ | 内容 |
 |---|---|
-| [terraform/](./terraform/) | 課題用AWSリソース |
-| [ansible/](./ansible/) | EC2設定とアプリ配置のPlaybook |
-| [application/](./application/) | Spring Bootアプリ、Gradle設定とWrapper |
-| [docs/](./docs/) | [構成図](./docs/architecture.md) |
+| [terraform/](./terraform/) | AWSリソースとS3 backend |
+| [ansible/](./ansible/) | EC2の構成とアプリ配置 |
+| [application/](./application/) | Spring BootアプリとGradle Wrapper |
 
 ## 2. 学習目標
 
-- TerraformとAnsibleの役割分担
-- Playbookによるパッケージ導入・ファイル配置・サービス管理
-- handlerによる変更時のサービス再起動
-- GitHub Actionsからの構築・構成管理・再デプロイ
-- 一時的なSSH接続許可と認証情報の管理
-- ALB経由の表示確認と学習用リソースの削除
+- Terraformによるインフラ構築とAnsibleによるサーバー構成管理の役割分担
+- GitHub Actionsでのビルド、構文確認、デプロイ、動作確認、片付け
+- 一時的なSSH許可と後処理による接続範囲の管理
+- JAR更新時のhandlerによるサービス再起動
 
 ## 3. 使用技術
 
 | 分類 | 技術・サービス | 用途 |
 |---|---|---|
-| IaC | Terraform、AWS Provider | EC2・ALBなどの作成 |
-| 構成管理 | Ansible、YAML | Java導入、JAR配置、サービス設定 |
-| CI/CD | GitHub Actions | ビルド、構文確認、Terraform・Ansible実行 |
-| アプリ | Java 21、Spring Boot、Gradle Wrapper | HTTP応答を返すアプリのビルド |
+| IaC・state | Terraform、AWS Provider、S3 backend | EC2・ALBなどの作成、state保存とロック |
+| 構成管理 | Ansible | Java、JAR、systemdサービスの設定 |
+| CI/CD | GitHub Actions | PR検証、構築、デプロイ、手動実行時の検証と削除 |
+| アプリ | Java 21、Spring Boot、Gradle Wrapper | HTTP応答を返すJARのビルド |
 | 実行環境 | Amazon Linux 2023、Amazon Corretto 21、systemd | EC2上でアプリをサービスとして実行 |
-| ネットワーク | 既定VPC、Public Subnet、ALB、Security Group | 公開入口と接続範囲の制御 |
-| state管理 | Amazon S3 | Terraform stateの保存とロック |
+| ネットワーク | 既定VPC、既定Public Subnet、ALB、Security Group | Web通信と一時SSHの制御 |
 
 ## 4. AWS構成図
 
-~~~mermaid
-flowchart LR
-    Git[GitHub] --> Actions[GitHub Actions]
-    Actions --> Build[GradleでJARをビルド]
-    Build --> TF[TerraformでAWS環境を作成]
-    TF --> Ansible[AnsibleでEC2を設定]
-    Ansible -->|一時的なSSH :22| EC2[EC2 / Spring Boot<br/>Public Subnet]
-    User[利用者] -->|HTTP :80| ALB[ALB<br/>Public Subnets]
-    ALB -->|HTTP :8080| EC2
-~~~
+![最終課題のAWS構成図](./architecture.svg)
 
-既定VPCと既定サブネットを再利用します。EC2にはパブリックIPv4を付与し、ActionsからSSHで設定します。アプリ用8080番の受信元はALBのSecurity Groupに限定しています。CloudFormation・Terraform単体ハンズオンのPrivate Subnet構成とは異なります。
+[draw.io編集用ファイル](./architecture.drawio)
+
+現行の[Terraformコード](./terraform/main.tf)では、既定VPC内の異なる2つのAZの既定Public SubnetにALBを配置し、そのうち1つのSubnetにパブリックIPv4付きEC2を配置します。ALBからEC2の8080番だけをアプリ用Security Groupで許可します。RunnerからのSSH 22番はワークフローが一時的に許可します。S3 backendはVPCの外でTerraform stateを管理します。
 
 ## 5. 設計意図・実装した工夫
 
 | 工夫 | 実装 | 目的・効果 |
 |---|---|---|
-| 役割分担 | TerraformでAWSリソースを作り、AnsibleでOS・アプリを設定 | インフラとサーバー設定をコードで管理 |
-| 接続先の引き渡し | Terraform outputからEC2 IPとSecurity Group IDを取得し、一時inventoryを生成 | 作成したEC2を自動的に設定対象にする |
-| SSHの一時許可 | Actions runnerのIPv4 /32だけ22番を許可し、終了時にルールを削除・削除確認 | SSHの公開範囲と期間を限定 |
-| 接続準備 | EC2のホスト鍵をknown_hostsへ登録し、接続確認を再試行 | EC2起動直後の接続待ちに対応 |
-| 宣言的な設定 | dnf、file、copy、systemdの組み込みモジュールを利用 | パッケージ・ディレクトリ・サービスの状態を定義 |
-| 変更時の再起動 | JARとサービス定義のcopyからhandlerを通知 | 更新したアプリをサービスに反映 |
-| サービス管理 | ec2-userで実行し、自動起動とRestart=on-failureを設定 | 継続稼働に必要な起動方法を定義 |
-| 秘密情報の管理 | GitHub Secretsから認証情報・SSH秘密鍵を取得。一時鍵ファイルは権限を制限し終了時に削除 | 秘密情報をコードへ直接記載しない |
-| 実行目的の分離 | PRではビルド・Playbook構文確認、手動実行ではデプロイ・応答確認・削除 | レビューと実環境での検証を分ける |
+| 役割分担 | TerraformでAWSリソース、AnsibleでOSとアプリを設定 | インフラとサーバー設定をコードで管理 |
+| 接続先の受け渡し | Terraform outputからEC2のIP、Security Group ID、ALB DNS名を取得 | 作成した環境を後続処理に渡す |
+| SSHの一時許可 | RunnerのIPv4アドレス/32のみ許可し、後処理で解除・照合 | SSH公開範囲と時間を限定 |
+| 接続準備 | 一時鍵・inventoryの作成、known_hosts登録、Ansible ping再試行 | EC2起動直後の接続に対応 |
+| 変更時の再起動 | JAR・サービス定義のcopyからhandlerを通知 | 更新時にsystemdサービスを再起動 |
+| 秘密情報 | AWSアクセスキー・SSH秘密鍵をGitHub Secretsから取得 | コードへの秘密情報の直書きを避ける |
 
-ホスト鍵はssh-keyscanで取得しており、別経路での指紋照合は実装していません。Ansibleのバージョンもワークフローでは固定されていません。
+ホスト鍵は`ssh-keyscan`で取得しますが、別経路での指紋照合は実装していません。Ansible・Pythonのバージョンも固定していません。
 
-## 6. デプロイ手順
+## 6. CI/CD処理フロー
 
-### 6.1 前提条件
+現行ワークフローは[ansible-final.yml](../.github/workflows/ansible-final.yml)です。
 
-- 対象アカウントに既定VPCとALB用の複数AZの既定サブネットがあること
-- Terraform backendのS3設定を自分の環境に合わせること
-- Terraformの公開鍵と、GitHub Secretsの秘密鍵が対応していること
-- 必要なAWS操作権限と以下のRepository Secretsを用意すること
+~~~mermaid
+flowchart TD
+    PR[main向けPR・対象パス変更] --> V[Gradle build・Ansible導入<br/>Playbook構文確認]
+    PUSH[対象ブランチへのpush・対象パス変更] --> D
+    MANUAL[workflow_dispatch] --> D
+    D[Gradle build・構文確認・AWS認証] --> P{手動実行か}
+    P -->|はい| S[既存stateと実リソースを照合]
+    P -->|いいえ| T
+    S --> T[Terraform init・apply・output取得]
+    T --> I[Runner IP取得・SSH /32一時許可]
+    I --> K[秘密鍵・inventory作成・known_hosts登録]
+    K --> A[Ansible ping・Playbook適用]
+    A --> M{手動実行か}
+    M -->|はい| H[ALB経由の応答確認]
+    M -->|いいえ| C
+    H --> C[後処理: SSH解除・解除確認・一時ファイル削除]
+    C --> X{手動実行か}
+    X -->|はい| Z[Terraform destroy・state空の確認]
+    X -->|いいえ| END[環境を残す]
+~~~
 
-| Secret | 用途 |
-|---|---|
-| AWS_ACCESS_KEY_ID | AWS認証 |
-| AWS_SECRET_ACCESS_KEY | AWS認証 |
-| ANSIBLE_SSH_PRIVATE_KEY | EC2へのSSH接続 |
+PRは`verify` jobのみでAWSリソースを作成しません。pushは`feature/43-ansible-final-project`への対象パス変更時、手動実行は`workflow_dispatch`で`deploy` jobを起動します。手動実行時の事前照合は、以前の検証でAWSから削除済みの対象がstateだけに残っていれば、実態を確認してからstateを更新します。
 
-### 6.2 ローカルでのビルド・構文確認
+SSH解除、解除確認、一時ファイル削除には`always()`を使います。手動実行時のdestroyも、事前照合成功を条件に`always()`で実行します。ただし強制停止、認証失効、前段階の失敗など、あらゆる異常終了で削除される保証はありません。
+
+## 7. Ansibleによる構成管理
+
+[Playbook](./ansible/playbook.yml)はEC2に必要な状態を宣言します。
+
+| モジュール・機能 | 設定内容 | 採用理由 |
+|---|---|---|
+| `dnf` | Amazon Corretto 21 headlessを導入 | Java実行環境をパッケージとして管理 |
+| `file` | `/opt/hello-aws`を作成し所有者・権限を設定 | JARの配置先を再現可能にする |
+| `copy` | ビルド済みJARとsystemdサービス定義を配置 | アプリと起動設定をコードから反映 |
+| `systemd` | `hello-aws`を起動し自動起動を有効化 | 再起動後もサービスを起動できるようにする |
+| `notify`・`handlers` | JARまたはサービス定義の変更時に再起動 | 更新後のアプリを反映する |
+
+モジュールで望ましい状態を指定する構成です。変更なしの再実行で全タスクが`changed=0`になるかという冪等性の検証は、まだ行っていません。
+
+## 8. 実行手順
+
+### 8.1 前提条件
+
+- 対象AWSアカウントに既定VPCと、異なる2つのAZの既定Subnetがあること
+- `terraform/versions.tf`のS3 backendを自分の環境に合わせ、対象アカウント・stateを確認すること
+- Terraformの公開鍵とGitHub Secretsの秘密鍵が対応していること
+- `AWS_ACCESS_KEY_ID`、`AWS_SECRET_ACCESS_KEY`、`ANSIBLE_SSH_PRIVATE_KEY`をRepository Secretsへ設定すること
+
+### 8.2 ローカルでのビルド・構文確認
 
 リポジトリのルートで実行します。
 
@@ -109,21 +132,17 @@ cd ../..
 ansible-playbook -i 04_ansible_final/ansible/inventory.ini 04_ansible_final/ansible/playbook.yml --syntax-check
 ~~~
 
-### 6.3 GitHub Actionsからの実行
-
-[ansible-final.yml](../.github/workflows/ansible-final.yml)を使用します。
+### 8.3 GitHub Actionsと削除
 
 | イベント | 処理 |
 |---|---|
-| main向けPR（対象パスの変更） | アプリのビルド・Playbook構文確認 |
-| feature/43-ansible-final-projectへのpush（対象パスの変更） | Terraform適用・Ansible適用・一時SSH許可の削除 |
-| workflow_dispatch | Terraform適用・Ansible適用・ALB応答確認・課題用リソース削除・state確認 |
+| main向けPR（対象パスの変更） | ビルド・Playbook構文確認のみ |
+| `feature/43-ansible-final-project`へのpush（対象パスの変更） | 構築・Ansible適用。SSHの一時許可を解除するが、Terraformリソースは残す |
+| 手動実行 | 事前state照合、構築、ALB応答確認、SSH解除、destroy、state確認 |
 
-mainへのpushではこのワークフローは起動しません。手動実行は、以前の検証用リソースが削除済みであることを前提にstateを照合する処理を含みます。稼働中の管理対象が残っている場合は停止するため、既存環境の継続デプロイ用としてそのまま使わないでください。
+mainへのpushではこのワークフローは起動しません。手動実行は、以前の検証用リソースが削除済みであることを前提にstateを照合します。管理対象が稼働中の場合は停止するため、既存環境の継続デプロイにはそのまま使用できません。
 
-### 6.4 削除
-
-手動実行では終了時にTerraform管理リソースを削除します。push実行にはAWSリソースの自動削除がないため、学習後に同じbackend・stateを指定して削除内容を確認します。
+push実行後の環境を手動で削除する場合は、同じbackend・stateで削除計画を確認します。
 
 ~~~bash
 cd 04_ansible_final/terraform
@@ -133,49 +152,59 @@ terraform destroy
 terraform state list
 ~~~
 
-既定VPC・既定サブネットとstate用S3は削除対象に含まれません。ALB・EC2などには利用料金が発生します。
+既定VPC・既定Subnetとstate用S3は削除対象に含まれません。EC2・ALBなどには利用料金が発生します。削除前に対象アカウント、state、planを確認してください。
 
-## 7. 動作確認
+## 9. 動作確認
 
-以下は指定のハンズオン記録に基づく過去の結果です。現在のワークフローの全処理を今回再実行した結果ではありません。
+以下は最終課題の過去の実行記録です。現在のAWSリソースが稼働中であることは示しません。
 
-| 確認項目 | 検証結果 |
-|---|---|
-| Terraform・Ansible連携 | Actions #2で両方の実行成功 |
-| 初回アプリ表示 | EC2内とALB経由で Hello, AWS! を確認 |
-| 変更後の再デプロイ | Actions #4でJAR更新とhandlerによるサービス再起動に成功 |
-| 更新後の表示 | ALB経由で Hello, AWS! (Ansible) を確認 |
-| 一時SSHルール | 削除を確認 |
-| 課題用リソース削除 | STEP 8で8リソースを削除し、stateとAWS側を確認 |
-| Actions更新後 | Actions #5成功とALB経由の表示を確認 |
-| 再デプロイ後の片付け | CloudShellから削除し、対象名で残存がないことを確認 |
+| 確認項目 | 検証結果 | 根拠 |
+|---|---|---|
+| Gradle build・Playbook構文確認 | PR用`verify` jobで成功 | [PR #8](https://github.com/MakotoKatsukura/aws-study-record/pull/8)、[PR実行](https://github.com/MakotoKatsukura/aws-study-record/actions/runs/46233883318) |
+| Terraform apply | 手動実行で8リソース作成 | [自動化検証](https://github.com/MakotoKatsukura/aws-study-record/actions/runs/46231389961) |
+| Ansible接続・Playbook適用 | pingとPlaybookが成功 | [自動化検証](https://github.com/MakotoKatsukura/aws-study-record/actions/runs/46231389961) |
+| JAR更新・handler再起動 | 再デプロイでPlaybookが成功し、ログに`RUNNING HANDLER [Restart Hello AWS application]`を確認 | [再デプロイ実行](https://github.com/MakotoKatsukura/aws-study-record/actions/runs/45189268085)、[PR #7](https://github.com/MakotoKatsukura/aws-study-record/pull/7) |
+| ALB経由のアプリ応答 | `Hello, AWS! (Ansible)`を確認 | [自動化検証](https://github.com/MakotoKatsukura/aws-study-record/actions/runs/46231389961) |
+| 一時SSH許可の削除・解除確認 | 両ステップ成功 | [自動化検証](https://github.com/MakotoKatsukura/aws-study-record/actions/runs/46231389961) |
+| 一時ファイル削除 | 鍵・inventoryの削除ステップ成功 | [自動化検証](https://github.com/MakotoKatsukura/aws-study-record/actions/runs/46231389961) |
+| Terraform destroy | 8リソース削除 | [自動化検証](https://github.com/MakotoKatsukura/aws-study-record/actions/runs/46231389961) |
+| stateの管理対象なし | destroy後の確認ステップ成功 | [自動化検証](https://github.com/MakotoKatsukura/aws-study-record/actions/runs/46231389961) |
 
-Serverspecは未実施です。また、アプリ変更時の再起動確認と、変更なし再実行で全タスクが変更なしになることの確認は別です。
+## 10. トラブルシューティング
 
-## 8. トラブルシューティング
+| 発生事象 | 原因 | 対処方法 | 結果 |
+|---|---|---|---|
+| 初回ワークフローでビルド失敗 | Gradle Wrapper JARがリポジトリに含まれていなかった | Wrapper JARを追加 | [次の実行](https://github.com/MakotoKatsukura/aws-study-record/actions/runs/45176686785)でビルド・デプロイ成功。初回は[失敗](https://github.com/MakotoKatsukura/aws-study-record/actions/runs/45174619408) |
+| JAR更新後も旧プロセスのまま | JAR配置だけでは起動中プロセスが更新されない | `copy`からhandlerを通知してsystemdを再起動 | [再デプロイ実行](https://github.com/MakotoKatsukura/aws-study-record/actions/runs/45189268085)で適用成功 |
+| 手動検証でstate空の確認が失敗 | AWS側で削除済みの8リソースがstateに残っていた | 管理対象と実リソースの欠落を照合し、refresh-onlyでstateを更新 | [失敗実行](https://github.com/MakotoKatsukura/aws-study-record/actions/runs/46231257508)後、[再検証](https://github.com/MakotoKatsukura/aws-study-record/actions/runs/46231389961)に成功 |
 
-アプリのJARを更新しても、起動中のプロセスには自動反映されません。JARをコピーするタスクからhandlerを通知し、更新時にsystemdサービスを再起動する構成としました。ハンズオンでは再デプロイ後の表示変更まで確認しました。
+## 11. 設計上の制約と本番環境への改善案
 
-接続できない場合は、一時SSHルール、鍵の対応、接続先IP、EC2の起動状態を確認します。構築とAnsible適用が成功しても、ALBの応答確認は別に行います。
+以下は現行コードとの差分に基づく案です。実装・検証済みの構成ではありません。
 
-## 9. 今後の改善点
+| 項目 | 学習環境の実装 | 本番環境での改善案 | 主な観点 |
+|---|---|---|---|
+| AWS認証 | GitHub Secretsの長期アクセスキー | OIDCでIAMロールを引き受ける | セキュリティ |
+| ネットワーク | 既定VPC・Public SubnetにEC2 | 専用VPCとPrivate Subnetへ移す | セキュリティ |
+| 管理接続 | パブリックIPへの一時SSH | Systems Manager等を検討 | セキュリティ・運用 |
+| SSHホスト鍵 | `ssh-keyscan`でknown_hosts登録 | 別経路で指紋を照合 | セキュリティ |
+| EC2 | 単一インスタンス | 複数AZ・Auto Scalingを検討 | 可用性 |
+| Web通信 | HTTP 80番 | ACMとHTTPSリスナーを導入 | セキュリティ |
+| 実行環境 | Ansible・Pythonのバージョン未固定 | バージョンを固定し更新を管理 | 再現性 |
+| Terraform適用 | 自動apply、事前planの承認なし | planをレビューし承認後にapply | 変更管理 |
+| 同時実行 | `concurrency`未設定 | 同一stateへの実行を制御 | state保護 |
+| 異常終了 | 条件付き`always()`で後処理 | 残存検知と手動復旧手順を整備 | コスト・運用 |
+| Ansibleの冪等性 | 変更なし再実行を未検証 | 再実行時の`changed=0`を確認 | 品質 |
+| サーバー状態テスト | ALB応答を確認 | Serverspec等でパッケージ・サービス・ポートを検証 | 品質 |
 
-- [ ] AWS認証をOIDCによる短期認証へ変更
-- [ ] AnsibleとPythonのバージョン固定
-- [ ] Terraform planのレビューと適用手順の整備
-- [ ] 変更なし再実行時の冪等性の検証
-- [ ] SSHホスト鍵の指紋照合方法の改善
-- [ ] HTTPS化とPrivate Subnetでの運用方式の検討
-- [ ] Serverspecなどによるサーバー状態のテスト
+## 12. 参考資料
 
-## 10. 参考資料
-
+- [CloudFormationハンズオン](../02_cloudformation/)
+- [Terraformハンズオン](../03_terraform/)
 - [Ansible documentation](https://docs.ansible.com/)
-- [Terraform documentation](https://developer.hashicorp.com/terraform/docs)
-- [GitHub Actions documentation](https://docs.github.com/actions)
-- [Amazon Corretto 21](https://docs.aws.amazon.com/corretto/latest/corretto-21-ug/what-is-corretto-21.html)
-- [Spring Boot documentation](https://docs.spring.io/spring-boot/index.html)
+- [Terraform S3 backend](https://developer.hashicorp.com/terraform/language/backend/s3)
 - [実装ワークフロー](../.github/workflows/ansible-final.yml)
+- [PR #7](https://github.com/MakotoKatsukura/aws-study-record/pull/7)、[PR #8](https://github.com/MakotoKatsukura/aws-study-record/pull/8)、[PR #9](https://github.com/MakotoKatsukura/aws-study-record/pull/9)
 
 ---
 
