@@ -10,9 +10,9 @@
 ![Gradle](https://img.shields.io/badge/Gradle-02303A?style=flat-square&logo=gradle&logoColor=white)
 ![Git](https://img.shields.io/badge/Git-F05032?style=flat-square&logo=git&logoColor=white)
 
-AWSのインフラ構築・構成管理・自動化に関する学習および実践内容をまとめたポートフォリオです。
+AWS・クラウドエンジニアへの転職に向けた学習成果物をまとめたポートフォリオです。実務経験ではなく、各課題で実装・検証した内容を記録しています。
 
-CloudFormation、Terraform、Ansible、GitHub Actionsを活用し、インフラのコード化からアプリケーションのデプロイ、テストによる品質管理まで、実務を意識した技術習得に取り組んでいます。
+Git・GitHubの変更管理からCloudFormation、Terraform、Ansibleへと学習を進め、インフラのコード化、アプリケーションのデプロイ、GitHub Actionsによる検証に取り組みました。
 
 ## 目次
 
@@ -39,23 +39,25 @@ AWSリソースの構築だけでなく、以下の観点を重視して学習�
 
 ## 主な成果物
 
-| 成果物 | 使用技術 | 実践内容 |
-|---|---|---|
-| Spring Bootアプリケーションのデプロイ | Terraform / Ansible / EC2 / Spring Boot | インフラ構築・構成管理・アプリケーションの配置と更新 |
-| インフラテストの自動化 | Terraform / GitHub Actions | CIによるインフラコードの品質管理 |
-| AWSインフラ構築 | CloudFormation | AWSリソースのコード化・WAF・ログ管理 |
+| 成果物 | 使用技術 | 実践内容 | 検証結果 |
+|---|---|---|---|
+| [Ansible最終課題](./04_ansible_final/README.md) | Terraform / Ansible / GitHub Actions / Spring Boot | EC2・ALBの構築、アプリ配置・更新、検証と片付けを連携 | [PR #7](https://github.com/MakotoKatsukura/aws-study-record/pull/7)・[PR #8](https://github.com/MakotoKatsukura/aws-study-record/pull/8)・[PR #9](https://github.com/MakotoKatsukura/aws-study-record/pull/9)、[検証用ワークフローの成功](https://github.com/MakotoKatsukura/aws-study-record/actions/runs/46231389961) |
+| [Terraformによる再構築](./03_terraform/README.md) | Terraform / S3 backend / GitHub Actions | CloudFormationで学んだ構成を別環境で再構築し、test・plan・applyを自動化 | [PR #5](https://github.com/MakotoKatsukura/aws-study-record/pull/5)・[PR #6](https://github.com/MakotoKatsukura/aws-study-record/pull/6)、[test・plan・apply成功](https://github.com/MakotoKatsukura/aws-study-record/actions/runs/41583733962) |
+| [CloudFormationによる構築](./02_cloudformation/README.md) | CloudFormation / VPC / EC2 / RDS / WAF | AWS構成、監視、ログ設定をテンプレート化 | [PR #3](https://github.com/MakotoKatsukura/aws-study-record/pull/3)・[PR #4](https://github.com/MakotoKatsukura/aws-study-record/pull/4)。検証項目は[個別README](./02_cloudformation/README.md#7-動作確認)に記載 |
+
+上記は学習時の実行記録です。現在のAWSリソースの稼働状態は示していません。
 
 ## 使用技術
 
 | 分類 | 技術 |
 |---|---|
-| クラウド | AWS |
+| クラウド | AWS（VPC、ALB、EC2、RDS、S3） |
 | Infrastructure as Code | AWS CloudFormation / Terraform |
 | 構成管理 | Ansible |
 | CI | GitHub Actions |
 | コンピューティング | Amazon EC2 |
-| セキュリティ | AWS WAF |
-| ログ管理 | Amazon CloudWatch Logs |
+| セキュリティ・管理 | IAM、AWS WAF、Systems Manager、Secrets Manager |
+| 監視・通知 | Amazon CloudWatch、Amazon SNS |
 | プログラミング言語 | Java |
 | フレームワーク | Spring Boot |
 | ビルドツール | Gradle |
@@ -90,7 +92,7 @@ AWS CloudFormationを利用し、AWSリソースの構成をコードとして�
 
 インフラのコード化による構成管理に加え、セキュリティやログ管理についても学習しました。
 
-[CloudFormationテンプレート・関連ファイル](./02_cloudformation/)
+[CloudFormationの構成・動作確認](./02_cloudformation/README.md) · [PR #3](https://github.com/MakotoKatsukura/aws-study-record/pull/3) · [PR #4](https://github.com/MakotoKatsukura/aws-study-record/pull/4)
 
 ### 03. Terraform
 
@@ -105,7 +107,7 @@ Terraformを利用したAWSインフラの構築および構成管理につい�
 
 インフラを構築するだけでなく、テストを通じた品質管理にも取り組みました。
 
-[Terraformコード・関連ファイル](./03_terraform/)
+[Terraformの構成・動作確認](./03_terraform/README.md) · [PR #5](https://github.com/MakotoKatsukura/aws-study-record/pull/5) · [PR #6](https://github.com/MakotoKatsukura/aws-study-record/pull/6)
 
 ### 04. Ansibleによる構成管理・アプリケーションデプロイ
 
@@ -120,7 +122,9 @@ TerraformとAnsibleを組み合わせ、Amazon EC2へのSpring Bootアプリケ�
 - アプリケーションの再デプロイ
 - JARファイル更新時のサービス再起動
 
-TerraformとAnsibleの役割を分けることで、インフラ構築からアプリケーションの配置・更新までの一連の工程について学習しました。
+TerraformとAnsibleの役割を分け、インフラ構築からアプリケーションの配置・更新までを学習しました。検証用ワークフローでは、ALB経由の応答、一時SSH許可の解除、Terraformリソースの削除とstate確認まで成功しています。push・手動実行では現行ワークフローの処理条件が異なります。
+
+[最終課題の構成・動作確認](./04_ansible_final/README.md) · [AWS構成図](./04_ansible_final/architecture.svg) · [検証実行](https://github.com/MakotoKatsukura/aws-study-record/actions/runs/46231389961)
 
 ### 05. GitHub ActionsによるCI
 
@@ -134,56 +138,24 @@ GitHub Actionsを利用し、インフラコードに対するテストの自動
 
 インフラコードの変更に対してテストを実施する仕組みを導入し、継続的な品質管理について学習しました。
 
-[CIワークフロー](./.github/workflows/)
+[Terraform CI/CDワークフロー](./.github/workflows/demo.yml) · [最終課題ワークフロー](./.github/workflows/ansible-final.yml)
 
 ## 各技術の役割
 
-本リポジトリでは、インフラ構築・構成管理・品質管理に関する技術を段階的に学習しています。
-
-| 技術 | 役割 |
-|---|---|
-| Git / GitHub | ソースコードおよび変更履歴の管理 |
-| CloudFormation | AWSリソースのコード化 |
-| Terraform | インフラの構築・構成管理 |
-| Ansible | サーバー設定・アプリケーションデプロイ |
-| Gradle | アプリケーションのビルド |
-| Spring Boot | デプロイ対象のアプリケーション |
-| GitHub Actions | インフラコードのテスト自動化 |
-| AWS WAF | Webアプリケーションの保護 |
-| CloudWatch Logs | ログの収集・管理 |
+CloudFormationとTerraformでAWSインフラをコード化し、AnsibleでEC2のOS・アプリを設定しました。GradleはSpring Bootアプリのビルド、GitHub Actionsは変更時の検証とデプロイ処理に使用しています。役割ごとの設定と検証範囲は各成果物のREADMEに記載しています。
 
 ## 取り組みで重視していること
 
-### 再現性
-
-インフラ構成やサーバー設定をコードとして管理し、手作業に依存しない環境構築を目指しています。
-
-### 自動化
-
-Terraform・Ansible・GitHub Actionsを活用し、インフラ構築・構成管理・テストの自動化について理解を深めています。
-
-### 保守性
-
-インフラやアプリケーションの変更をGitで管理し、変更内容を追跡できるようにしています。
-
-### 品質管理
-
-インフラコードに対するテストをCIに組み込み、変更時の品質管理について学習しています。
-
-### セキュリティ・運用
-
-AWS WAFやCloudWatch Logsの設定、アプリケーション更新時のサービス再起動など、構築後の運用も意識した学習に取り組んでいます。
+- **再現性・保守性**：構成と設定をコードで管理し、Gitの変更履歴から追えるようにする。
+- **品質管理**：Terraform testやPlaybook構文確認をActionsで実行し、結果を実行履歴へ結び付ける。
+- **セキュリティ・運用**：通信範囲、ログ、リソース削除まで扱い、未検証の項目は各READMEで区別する。
 
 ## 今後の改善・学習予定
 
-- [ ] AWSアーキテクチャ構成図の整備
-- [ ] 各成果物の設計意図・構築手順のドキュメント化
-- [ ] 動作確認・テスト結果の整理
-- [ ] トラブルシューティングの記録
-- [ ] Ansibleの冪等性の検証
-- [ ] Terraformコードの保守性向上
-- [ ] CI/CDパイプラインに関する理解の深化
-- [ ] AWSのセキュリティ・監視・コスト最適化に関する学習
+- [ ] GitHub ActionsのAWS認証をOIDCによる一時認証へ変更
+- [ ] Ansibleを変更なしで再実行し、冪等性を検証
+- [ ] Private SubnetでのEC2運用と接続方法を検討
+- [ ] 監視・障害対応の手順と復旧確認を整備
 
 ## 参考資料
 
@@ -196,6 +168,4 @@ AWS WAFやCloudWatch Logsの設定、アプリケーション更新時のサー�
 
 ## 本リポジトリについて
 
-本リポジトリは、AWSインフラエンジニアとして必要な技術の習得を目的とした学習・実践用ポートフォリオです。
-
-学習した技術を実際に使用し、インフラ構築・自動化・品質管理・運用に関する理解を深めながら、継続的に改善を行っています。
+学習用の構成と実行記録を公開しています。各成果物の前提条件、設計上の制約、未実施の検証はリンク先のREADMEに記載しています。
