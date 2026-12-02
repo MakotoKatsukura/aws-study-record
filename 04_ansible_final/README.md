@@ -116,6 +116,8 @@ SSH解除、解除確認、一時ファイル削除には`always()`を使いま�
 
 ### 8.1 前提条件
 
+- ローカル実行時はJava 21、Ansible、Terraform 1.10以上2.0未満を用意すること
+- 対象AWSリソースの作成・変更・削除に必要なIAM権限を用意すること
 - 対象AWSアカウントに既定VPCと、異なる2つのAZの既定Subnetがあること
 - `terraform/versions.tf`のS3 backendを自分の環境に合わせ、対象アカウント・stateを確認すること
 - Terraformの公開鍵とGitHub Secretsの秘密鍵が対応していること
@@ -156,12 +158,12 @@ terraform state list
 
 ## 9. 動作確認
 
-以下は最終課題の過去の実行記録です。現在のAWSリソースが稼働中であることは示しません。
+以下は最終課題の過去の実行記録です。自動化検証の実行イベントは`push`であり、現行ワークフローの実行条件・処理内容とは区別します。現在のAWSリソースが稼働中であることは示しません。
 
 | 確認項目 | 検証結果 | 根拠 |
 |---|---|---|
 | Gradle build・Playbook構文確認 | PR用`verify` jobで成功 | [PR #8](https://github.com/MakotoKatsukura/aws-study-record/pull/8)、[PR実行](https://github.com/MakotoKatsukura/aws-study-record/actions/runs/46233883318) |
-| Terraform apply | 手動実行で8リソース作成 | [自動化検証](https://github.com/MakotoKatsukura/aws-study-record/actions/runs/46231389961) |
+| Terraform apply | 検証用ワークフローで8リソース作成 | [自動化検証](https://github.com/MakotoKatsukura/aws-study-record/actions/runs/46231389961) |
 | Ansible接続・Playbook適用 | pingとPlaybookが成功 | [自動化検証](https://github.com/MakotoKatsukura/aws-study-record/actions/runs/46231389961) |
 | JAR更新・handler再起動 | 再デプロイでPlaybookが成功し、ログに`RUNNING HANDLER [Restart Hello AWS application]`を確認 | [再デプロイ実行](https://github.com/MakotoKatsukura/aws-study-record/actions/runs/45189268085)、[PR #7](https://github.com/MakotoKatsukura/aws-study-record/pull/7) |
 | ALB経由のアプリ応答 | `Hello, AWS! (Ansible)`を確認 | [自動化検証](https://github.com/MakotoKatsukura/aws-study-record/actions/runs/46231389961) |
