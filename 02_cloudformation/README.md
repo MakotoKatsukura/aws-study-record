@@ -51,7 +51,7 @@ IaCによる環境構築を通じて、再現性・保守性・セキュリテ�
 
 ## 4. AWS構成図
 
-<!-- AWS構成図をここに掲載 -->
+<img width="1177" height="585" alt="スクリーンショット 2026-12-07 22 31 57" src="https://github.com/user-attachments/assets/690f399d-ae7d-4d5a-b67e-ba1fecab1b5c" />
 
 2つのAvailability ZoneにPublic SubnetとPrivate Subnetを配置し、ALB経由でPrivate Subnet内のEC2へHTTPリクエストを転送する構成です。
 
