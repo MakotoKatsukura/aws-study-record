@@ -47,11 +47,9 @@ CloudFormationスタックをTerraformへ取り込んだのではなく、Terraf
 
 ## 4. AWS構成図
 
-![Terraformで再構築したAWS構成図](./terraform-architecture.svg)
+<img width="1092" height="668" alt="スクリーンショット 2026-12-09 23 18 20" src="https://github.com/user-attachments/assets/b73e7639-fc7e-440c-bb22-993ed41df406" />
 
-[draw.io編集用ファイル](./terraform-architecture.drawio)
-
-構成図は現行Terraformコードをもとに作成しています。点線のEC2–RDS経路はSecurity GroupでTCP 3306を許可していることを示し、サンプルアプリにDB接続処理が実装されている意味ではありません。ALBは2つのPublic Subnetに配置し、EC2とRDSはPrivate Subnetに配置します。
+ALBは2つのPublic Subnetに配置し、EC2とRDSはPrivate Subnetに配置します。
 
 ## 5. 設計意図・実装した工夫
 
