@@ -48,13 +48,14 @@
 | 実行環境 | Amazon Linux 2023、Amazon Corretto 21、systemd | EC2上でアプリをサービスとして実行 |
 | ネットワーク | 既定VPC、既定Public Subnet、ALB、Security Group | Web通信と一時SSHの制御 |
 
-## 4. AWS構成図
+## 4. 構成図
 
-![最終課題のAWS構成図](./architecture.svg)
+<img width="877" height="520" alt="スクリーンショット 2026-12-09 23 54 08" src="https://github.com/user-attachments/assets/a9be23cf-e29f-4352-ad24-088f4c5942a4" />
 
-[draw.io編集用ファイル](./architecture.drawio)
-
-現行の[Terraformコード](./terraform/main.tf)では、既定VPC内の異なる2つのAZの既定Public SubnetにALBを配置し、そのうち1つのSubnetにパブリックIPv4付きEC2を配置します。ALBからEC2の8080番だけをアプリ用Security Groupで許可します。RunnerからのSSH 22番はワークフローが一時的に許可します。S3 backendはVPCの外でTerraform stateを管理します。
+既定VPC内の異なる2つのAZの既定Public SubnetにALBを配置し、そのうち1つのSubnetにパブリックIPv4付きEC2を配置します。
+ALBからEC2の8080番だけをアプリ用Security Groupで許可します。
+RunnerからのSSH 22番はワークフローが一時的に許可します。
+S3 backendはVPCの外でTerraform stateを管理します。
 
 ## 5. 設計意図・実装した工夫
 
